@@ -1,0 +1,44 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# next.js
+.next/
+out/
+
+# production
+build/
+
+# env
+.env
+.env*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# prisma
+prisma/dev.db
+prisma/dev.db-journal
+
+# python
+__pycache__/
+*.pyc
+
+# presentation scripts
+make_pdf.py
+_make_pptx.py
+_screenshots.mjs
+_fix.py
+_run.py
+_count.ts
+server_log.txt
+server.log
+RICICLAPP.pdf
