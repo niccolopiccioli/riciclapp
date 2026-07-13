@@ -1,6 +1,4 @@
 <div align="center">
-  <img src="screenshots/01-landing.jpg" alt="Riciclapp Hero" width="800" style="border-radius: 16px; box-shadow: 0 8px 32px rgba(0,0,0,0.15);">
-
   <br><br>
 
   <h1>♻️ Riciclapp</h1>
