@@ -42,3 +42,5 @@ _count.ts
 server_log.txt
 server.log
 RICICLAPP.pdf
+.vercel
+.neon

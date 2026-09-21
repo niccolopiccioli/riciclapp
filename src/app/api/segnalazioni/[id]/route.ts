@@ -2,6 +2,38 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { creaNotifica, controllaBadge } from "@/lib/notifiche";
 
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const session = await auth();
+    if (!session?.user?.id) {
+      return Response.json({ error: "Non autorizzato" }, { status: 401 });
+    }
+
+    const { id } = await params;
+
+    const segnalazione = await prisma.segnalazione.findUnique({
+      where: { id },
+      select: { userId: true },
+    });
+
+    if (!segnalazione) {
+      return Response.json({ error: "Non trovata" }, { status: 404 });
+    }
+
+    if (session.user.ruolo !== "ADMIN" && session.user.id !== segnalazione.userId) {
+      return Response.json({ error: "Non autorizzato" }, { status: 401 });
+    }
+
+    await prisma.segnalazione.delete({ where: { id } });
+    return Response.json({ success: true });
+  } catch {
+    return Response.json({ error: "Errore durante l'eliminazione" }, { status: 500 });
+  }
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },

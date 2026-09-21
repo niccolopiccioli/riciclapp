@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Bell, CheckCheck, Loader2 } from "lucide-react";
+import Link from "next/link";
+import { Bell, CheckCheck, Loader2, ArrowRight } from "lucide-react";
 import { cn, formatDate } from "@/lib/utils";
 
 interface Notifica {
@@ -142,6 +143,15 @@ export default function NotificationBell() {
               ))
             )}
           </div>
+
+          <Link
+            href="/dashboard/notifiche"
+            onClick={() => setOpen(false)}
+            className="flex items-center justify-between border-t border-gray-100 px-4 py-2.5 text-sm font-medium text-emerald-600 transition-colors hover:bg-emerald-50 hover:text-emerald-700"
+          >
+            Visualizza tutto
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       )}
     </div>

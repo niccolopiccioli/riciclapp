@@ -1,8 +1,27 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Calendar as CalendarIcon, ChevronDown, Loader2, Plus, Save, Trash2, X } from "lucide-react";
+import { Calendar as CalendarIcon, Loader2, Plus, Save, Trash2, X, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { motion } from "framer-motion";
+import { TIPOLOGIA_COLORI_BG as TIPOLOGIA_COLORI } from "@/components/calendar/colori";
+import CalendarioPDF from "@/components/calendar/CalendarioPDF";
 
 interface Entry {
   id: string;
@@ -18,41 +37,16 @@ const GIORNI = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Ve
 const TIPOLOGIE = ["PLASTICA", "VETRO", "CARTA", "ORGANICO", "INDIFERENZIATO", "ALLUMINIO", "OLIO", "RAEE", "INGOMBRANTI", "TESSILE"];
 const ZONE = ["centro", "periferia", "nord", "sud", "ovest"];
 
-function CustomSelect({ value, options, onChange, label }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; label: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative">
-      <button type="button" onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 transition-all hover:border-gray-300">
-        <span className={value ? "text-gray-900" : "text-gray-400"}>{value ? options.find((o) => o.value === value)?.label || value : label}</span>
-        <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
-      </button>
-      {open && (
-        <>
-          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 z-20 mt-1 w-full rounded-xl border border-gray-200 bg-white py-1 shadow-lg max-h-48 overflow-y-auto">
-            {options.map((o) => (
-              <button key={o.value} type="button" onClick={() => { onChange(o.value); setOpen(false); }}
-                className={cn("flex w-full items-center px-3 py-2 text-sm", o.value === value ? "bg-emerald-50 font-medium text-emerald-700" : "text-gray-600 hover:bg-gray-50")}>
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
+
 
 export default function CalendarioPage() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
   const [filtroZona, setFiltroZona] = useState("centro");
-  const [showZonaDropdown, setShowZonaDropdown] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [formZona, setFormZona] = useState(filtroZona);
-  const [formGiorno, setFormGiorno] = useState(1);
+  const [formGiorno, setFormGiorno] = useState("1");
   const [formTipologia, setFormTipologia] = useState("");
   const [formOrario, setFormOrario] = useState("");
   const [formNote, setFormNote] = useState("");
@@ -72,7 +66,7 @@ export default function CalendarioPage() {
   const resetForm = () => {
     setEditId(null);
     setFormZona(filtroZona);
-    setFormGiorno(1);
+    setFormGiorno("1");
     setFormTipologia("");
     setFormOrario("");
     setFormNote("");
@@ -81,7 +75,7 @@ export default function CalendarioPage() {
   const apriModifica = (entry: Entry) => {
     setEditId(entry.id);
     setFormZona(entry.zona);
-    setFormGiorno(entry.giornoSettimana);
+    setFormGiorno(String(entry.giornoSettimana));
     setFormTipologia(entry.tipologia);
     setFormOrario(entry.orario || "");
     setFormNote(entry.note || "");
@@ -99,7 +93,7 @@ export default function CalendarioPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         zona: formZona,
-        giornoSettimana: formGiorno,
+        giornoSettimana: Number(formGiorno),
         tipologia: formTipologia,
         orario: formOrario || null,
         note: formNote || null,
@@ -115,8 +109,8 @@ export default function CalendarioPage() {
 
   const elimina = async (id: string) => {
     if (!confirm("Eliminare questa voce?")) return;
-    const res = await fetch(`/api/calendario?id=${id}`, { method: "DELETE" });
-    if (res.ok) carica();
+    await fetch(`/api/calendario?id=${id}`, { method: "DELETE" });
+    carica();
   };
 
   const raggruppati = GIORNI.map((nome, idx) => ({
@@ -126,111 +120,154 @@ export default function CalendarioPage() {
   }));
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-            <CalendarIcon className="h-5 w-5 text-emerald-600" />
-            Calendario Raccolta
-          </h3>
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <button onClick={() => setShowZonaDropdown(!showZonaDropdown)}
-                className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-all hover:border-gray-300">
-                Zona: {filtroZona}
-                <ChevronDown className={cn("h-4 w-4 transition-transform", showZonaDropdown && "rotate-180")} />
+    <div className="space-y-4">
+      <div className="r-dash-card">
+          <div className="r-dash-sec">
+            <div className="r-dash-sec__left">
+              <div className="r-dash-sec__mark">
+                <CalendarIcon className="h-4 w-4" />
+              </div>
+              <h2>Calendario Raccolta</h2>
+            </div>
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <Select value={filtroZona} onValueChange={setFiltroZona}>
+                <SelectTrigger className="h-11 w-full sm:h-10 sm:w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ZONE.map((z) => (
+                    <SelectItem key={z} value={z}>{z}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <CalendarioPDF entries={entries} zona={filtroZona} className="w-full sm:w-auto" />
+              <button className="r-btn r-btn--sm w-full sm:w-auto" onClick={() => { resetForm(); setShowForm(true); }}>
+                <Plus className="h-4 w-4" /> Aggiungi
               </button>
-              {showZonaDropdown && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setShowZonaDropdown(false)} />
-                  <div className="absolute right-0 z-20 mt-2 w-40 rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
-                    {ZONE.map((z) => (
-                      <button key={z} onClick={() => { setFiltroZona(z); setShowZonaDropdown(false); }}
-                        className={cn("flex w-full items-center px-3 py-2 text-sm", z === filtroZona ? "bg-emerald-50 font-medium text-emerald-700" : "text-gray-600 hover:bg-gray-50")}>
-                        {z}
-                      </button>
+            </div>
+          </div>
+
+          <Dialog open={showForm} onOpenChange={setShowForm}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{editId ? "Modifica" : "Nuova"} voce calendario</DialogTitle>
+                <DialogDescription>
+                  Aggiungi o modifica una raccolta per la zona selezionata
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={salva} className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Zona</label>
+                    <Select value={formZona} onValueChange={setFormZona}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ZONE.map((z) => (
+                          <SelectItem key={z} value={z}>{z}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Giorno</label>
+                    <Select value={formGiorno} onValueChange={setFormGiorno}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {GIORNI.map((g, i) => (
+                          <SelectItem key={i} value={String(i)}>{g}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Tipologia</label>
+                    <Select value={formTipologia} onValueChange={setFormTipologia}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Seleziona" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TIPOLOGIE.map((t) => (
+                          <SelectItem key={t} value={t}>{t.toLowerCase()}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Orario</label>
+                    <Input value={formOrario} onChange={(e) => setFormOrario(e.target.value)} placeholder="es. 6:00-8:00" />
+                  </div>
+                  <div className="space-y-2 sm:col-span-2">
+                    <label className="text-sm font-medium text-foreground">Note</label>
+                    <Input value={formNote} onChange={(e) => setFormNote(e.target.value)} placeholder="Note opzionali" />
+                  </div>
+                </div>
+                <DialogFooter className="gap-2">
+                  <button type="button" className="r-btn r-btn--sm r-btn--outline flex-1" onClick={() => { setShowForm(false); resetForm(); }}>
+                    Annulla
+                  </button>
+                  <button type="submit" className="r-btn r-btn--sm flex-1" disabled={!formTipologia || saving}>
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    Salva
+                  </button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : entries.length === 0 ? (
+            <p className="r-dash-empty">
+              Nessuna voce per la zona &quot;{filtroZona}&quot;
+            </p>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {raggruppati.filter((g) => g.entries.length > 0).map((g, i) => (
+                <motion.div
+                  key={g.giorno}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.05, duration: 0.2 }}
+                  className="rounded-2xl border-2 border-[#151816]/10 bg-[#fbfaf7] p-3"
+                >
+                  <h4 className="mb-2 text-sm font-extrabold text-[#151816]">{g.nome}</h4>
+                  <div className="space-y-1.5">
+                    {g.entries.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className={cn(
+                          "group flex items-center justify-between gap-2 rounded-lg border p-2.5 transition-all hover:shadow-sm",
+                          TIPOLOGIA_COLORI[entry.tipologia] || "bg-card border-border"
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold">{entry.tipologia.toLowerCase()}</p>
+                          {entry.orario && <p className="text-xs font-medium opacity-70">{entry.orario}</p>}
+                          {entry.note && <p className="truncate text-xs opacity-50">{entry.note}</p>}
+                        </div>
+                        <div className="flex shrink-0 gap-1 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
+                          <button onClick={() => apriModifica(entry)} aria-label="Modifica"
+                            className="rounded-lg p-2 transition-colors hover:bg-black/10">
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button onClick={() => elimina(entry.id)} aria-label="Elimina"
+                            className="rounded-lg p-2 transition-colors hover:bg-red-500/10 hover:text-red-500">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
                     ))}
                   </div>
-                </>
-              )}
+                </motion.div>
+              ))}
             </div>
-            <button onClick={() => { resetForm(); setShowForm(!showForm); }}
-              className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-emerald-700">
-              <Plus className="h-4 w-4" /> Aggiungi
-            </button>
-          </div>
-        </div>
-
-        {showForm && (
-          <form onSubmit={salva} className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-            <div className="mb-4 flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-emerald-800">{editId ? "Modifica" : "Nuova"} voce calendario</h4>
-              <button type="button" onClick={() => { setShowForm(false); resetForm(); }} className="text-emerald-600 hover:text-emerald-800">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <CustomSelect label="Zona" value={formZona} onChange={setFormZona}
-                options={ZONE.map((z) => ({ value: z, label: z }))} />
-              <CustomSelect label="Giorno" value={String(formGiorno)} onChange={(v) => setFormGiorno(Number(v))}
-                options={GIORNI.map((g, i) => ({ value: String(i), label: g }))} />
-              <CustomSelect label="Tipologia" value={formTipologia} onChange={setFormTipologia}
-                options={TIPOLOGIE.map((t) => ({ value: t, label: t.toLowerCase() }))} />
-              <div>
-                <label className="mb-1 block text-xs font-medium text-emerald-800">Orario</label>
-                <input value={formOrario} onChange={(e) => setFormOrario(e.target.value)}
-                  placeholder="es. 6:00-8:00"
-                  className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400" />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-emerald-800">Note</label>
-                <input value={formNote} onChange={(e) => setFormNote(e.target.value)}
-                  placeholder="Note opzionali"
-                  className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400" />
-              </div>
-            </div>
-            <button type="submit" disabled={!formTipologia || saving}
-              className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-emerald-700 disabled:opacity-50">
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Salva
-            </button>
-          </form>
-        )}
-
-        {loading ? (
-          <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-emerald-500" /></div>
-        ) : entries.length === 0 ? (
-          <div className="py-12 text-center"><CalendarIcon className="mx-auto h-10 w-10 text-gray-300" /><p className="mt-3 text-sm text-gray-500">Nessuna voce per questa zona</p></div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {raggruppati.filter((g) => g.entries.length > 0).map((g) => (
-              <div key={g.giorno} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
-                <h4 className="mb-3 text-sm font-semibold text-gray-900">{g.nome}</h4>
-                <div className="space-y-2">
-                  {g.entries.map((entry) => (
-                    <div key={entry.id} className="group flex items-center justify-between rounded-lg border border-gray-200 bg-white p-3 transition-all hover:border-emerald-200">
-                      <div>
-                        <p className="text-sm font-medium text-gray-900">{entry.tipologia.toLowerCase()}</p>
-                        {entry.orario && <p className="text-xs text-gray-500">{entry.orario}</p>}
-                        {entry.note && <p className="text-xs text-gray-400">{entry.note}</p>}
-                      </div>
-                      <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                        <button onClick={() => apriModifica(entry)}
-                          className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600">
-                          <Save className="h-3.5 w-3.5" />
-                        </button>
-                        <button onClick={() => elimina(entry.id)}
-                          className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-500">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+          )}
       </div>
     </div>
   );

@@ -1,8 +1,18 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Calendar as CalendarIcon, ChevronDown, Loader2, Trash2, BottleWine, Newspaper, Apple, Shirt, Sofa, Droplets, Cpu, Package, Box } from "lucide-react";
+import { Calendar as CalendarIcon, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { motion } from "framer-motion";
+import { TIPOLOGIA_COLORI_BG } from "@/components/calendar/colori";
+import CalendarioPDF from "@/components/calendar/CalendarioPDF";
 
 interface Entry {
   id: string;
@@ -11,101 +21,145 @@ interface Entry {
   tipologia: string;
   orario: string | null;
   note: string | null;
+  attivo: boolean;
 }
 
-const ZONE = ["centro", "periferia", "nord", "sud", "ovest"];
-const GIORNI_ORDINATI = ["Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica"];
-
-const ICONE_CATEGORIA: Record<string, React.ReactNode> = {
-  PLASTICA: <Trash2 className="h-5 w-5 text-yellow-600" />,
-  VETRO: <BottleWine className="h-5 w-5 text-green-600" />,
-  CARTA: <Newspaper className="h-5 w-5 text-blue-600" />,
-  ORGANICO: <Apple className="h-5 w-5 text-orange-600" />,
-  INDIFERENZIATO: <Package className="h-5 w-5 text-gray-600" />,
-  ALLUMINIO: <Box className="h-5 w-5 text-purple-600" />,
-  OLIO: <Droplets className="h-5 w-5 text-amber-600" />,
-  RAEE: <Cpu className="h-5 w-5 text-red-600" />,
-  INGOMBRANTI: <Sofa className="h-5 w-5 text-pink-600" />,
-  TESSILE: <Shirt className="h-5 w-5 text-teal-600" />,
-};
+const GIORNI = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"];
 
 export default function CalendarioPage() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [zona, setZona] = useState("centro");
-  const [showDropdown, setShowDropdown] = useState(false);
+  const [zona, setZona] = useState("");
 
-  const carica = useCallback(() => {
-    setLoading(true);
-    fetch(`/api/calendario?zona=${zona}`)
+  useEffect(() => {
+    fetch("/api/me")
+      .then((r) => r.json())
+      .then((me) => {
+        const z = me.zona || "";
+        setZona(z);
+        return fetch(`/api/calendario${z ? `?zona=${z}` : ""}`);
+      })
       .then((r) => r.json())
       .then((data) => setEntries(Array.isArray(data) ? data : []))
       .catch(() => setEntries([]))
       .finally(() => setLoading(false));
-  }, [zona]);
+  }, []);
 
-  useEffect(() => { carica(); }, [carica]);
+  const oggi = new Date().getDay();
+
+  const oggiEntries = entries.filter((e) => e.giornoSettimana === oggi);
+
+  const raggruppati = GIORNI.map((nome, idx) => ({
+    giorno: idx,
+    nome,
+    entries: entries.filter((e) => e.giornoSettimana === idx),
+  }));
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-gray-200 bg-white p-6">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-            <CalendarIcon className="h-5 w-5 text-emerald-600" />
-            Calendario Raccolta
-          </h3>
-          <div className="relative">
-            <button onClick={() => setShowDropdown(!showDropdown)}
-              className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-all hover:border-gray-300">
-              Zona: {zona}
-              <ChevronDown className={cn("h-4 w-4 transition-transform", showDropdown && "rotate-180")} />
-            </button>
-            {showDropdown && (
-              <>
-                <div className="fixed inset-0 z-10" onClick={() => setShowDropdown(false)} />
-                <div className="absolute right-0 z-20 mt-2 w-40 rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
-                  {ZONE.map((z) => (
-                    <button key={z} onClick={() => { setZona(z); setShowDropdown(false); }}
-                      className={cn("flex w-full items-center px-3 py-2 text-sm", z === zona ? "bg-emerald-50 font-medium text-emerald-700" : "text-gray-600 hover:bg-gray-50")}>
-                      {z}
-                    </button>
+    <div className="space-y-4">
+      {oggiEntries.length > 0 && (
+        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
+          <div className="r-dash-card border-emerald-700">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-sm font-black text-white">
+                {new Date().getDate()}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-black text-[#151816]">Oggi si butta</h3>
+                <div className="mt-0.5 flex flex-wrap gap-1.5">
+                  {oggiEntries.map((e) => (
+                    <span key={e.id} className="rounded-full border border-emerald-700 bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
+                      {e.tipologia.toLowerCase()}
+                      {e.orario && <span className="font-medium"> · {e.orario}</span>}
+                    </span>
                   ))}
                 </div>
-              </>
-            )}
+              </div>
+            </div>
           </div>
-        </div>
+        </motion.div>
+      )}
 
-        {loading ? (
-          <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-emerald-500" /></div>
-        ) : entries.length === 0 ? (
-          <div className="py-12 text-center"><CalendarIcon className="mx-auto h-10 w-10 text-gray-300" /><p className="mt-3 text-sm text-gray-500">Nessuna raccolta per questa zona</p></div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {GIORNI_ORDINATI.map((nome, idx) => {
-              const g = entries.filter((e) => e.giornoSettimana === idx + 1);
-              if (g.length === 0) return null;
-              return (
-                <div key={idx} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
-                  <h4 className="mb-3 text-sm font-semibold text-gray-900">{nome}</h4>
-                  <div className="space-y-2">
-                    {g.map((entry) => (
-                      <div key={entry.id} className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white p-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-100">
-                          {ICONE_CATEGORIA[entry.tipologia] || <Trash2 className="h-5 w-5 text-gray-400" />}
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">{entry.tipologia.toLowerCase()}</p>
-                          {entry.orario && <p className="text-xs text-gray-500">{entry.orario}</p>}
-                        </div>
+      <div className="r-dash-card">
+          <div className="r-dash-sec">
+            <div className="r-dash-sec__left">
+              <div className="r-dash-sec__mark">
+                <CalendarIcon className="h-4 w-4" />
+              </div>
+              <h2>
+                Calendario Raccolta
+                {zona && <span className="ml-1 font-medium text-[#666]">· {zona}</span>}
+              </h2>
+            </div>
+            <CalendarioPDF entries={entries} zona={zona} />
+          </div>
+
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : entries.length === 0 ? (
+            <p className="r-dash-empty">
+              Nessuna raccolta disponibile per la tua zona.<br />Contatta l&apos;amministratore
+            </p>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {raggruppati.filter((g) => g.entries.length > 0).map((g, i) => (
+                <motion.div
+                  key={g.giorno}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.05, duration: 0.2 }}
+                  className={cn(
+                    "rounded-2xl border-2 p-3",
+                    g.giorno === oggi
+                      ? "border-emerald-700 bg-emerald-50"
+                      : "border-[#151816]/10 bg-[#fbfaf7]"
+                  )}
+                >
+                  <div className="mb-2 flex items-center gap-2">
+                    <div
+                      className={cn(
+                        "flex h-7 w-7 items-center justify-center rounded-full text-xs font-black",
+                        g.giorno === oggi
+                          ? "bg-emerald-600 text-white"
+                          : "bg-[#151816]/10 text-[#666]"
+                      )}
+                    >
+                      {g.giorno}
+                    </div>
+                    <h4 className="text-sm font-extrabold text-[#151816]">
+                      {g.nome}
+                      {g.giorno === oggi && (
+                        <span className="ml-1.5 text-[10px] font-bold text-emerald-700">· oggi</span>
+                      )}
+                    </h4>
+                  </div>
+                  <div className="space-y-1.5">
+                    {g.entries.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className={cn(
+                          "rounded-lg border p-2.5",
+                          TIPOLOGIA_COLORI_BG[entry.tipologia] || "bg-card border-border"
+                        )}
+                      >
+                        <p className="text-sm font-bold capitalize">
+                          {entry.tipologia.toLowerCase()}
+                        </p>
+                        {entry.orario && (
+                          <p className="text-xs font-medium opacity-70">{entry.orario}</p>
+                        )}
+                        {entry.note && (
+                          <p className="text-xs opacity-50">{entry.note}</p>
+                        )}
                       </div>
                     ))}
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                </motion.div>
+              ))}
+            </div>
+          )}
       </div>
     </div>
   );

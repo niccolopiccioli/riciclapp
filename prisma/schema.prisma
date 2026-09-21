@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -51,6 +51,14 @@ model User {
   zona      String?
   punti     Int      @default(0)
   ricerche  Int      @default(0)
+  googleId  String?  @unique
+  emailVerified Boolean @default(false)
+  lingua    String   @default("it")
+  prefNotifiche String @default("{\"badge\":true,\"punti\":true,\"segnalazioni\":true,\"sfide\":true}")
+  visibileClassifica Boolean @default(true)
+  twoFactorSecret   String?
+  twoFactorEnabled  Boolean  @default(false)
+  apiKey            String?
   createdAt DateTime @default(now())
 
   segnalazioni Segnalazione[]
@@ -59,6 +67,8 @@ model User {
   sfide        UserSfida[]
   notifiche    Notifica[]
   storico      StoricoRicerca[]
+  ricicli      Riciclo[]
+  proposte     OggettoProposta[]
 }
 
 model Notifica {
@@ -72,6 +82,33 @@ model Notifica {
   createdAt DateTime @default(now())
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Riciclo {
+  id        String          @id @default(cuid())
+  userId    String
+  tipologia CategoriaRifiuto
+  quantita  Float
+  data      DateTime        @default(now())
+  note      String?
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model OggettoProposta {
+  id          String          @id @default(cuid())
+  userId      String
+  nome        String
+  categoria   CategoriaRifiuto
+  istruzioni  String
+  curiosita   String?
+  keywords    String          @default("")
+  fotoUrl     String?
+  stato       String          @default("IN_ATTESA")
+  approvatoDa String?
+  createdAt   DateTime        @default(now())
+
+  user User @relation(fields: [userId], references: [id])
 }
 
 model OggettoRiciclo {

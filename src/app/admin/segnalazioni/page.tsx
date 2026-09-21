@@ -1,9 +1,21 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useSession } from "next-auth/react";
 import dynamic from "next/dynamic";
-import { AlertTriangle, Loader2, Clock, CheckCircle2, ChevronDown, Plus, X, Camera } from "lucide-react";
+import { motion } from "framer-motion";
+import { AlertTriangle, Plus, Loader2, Clock, CheckCircle2, RefreshCw } from "lucide-react";
 import { cn, formatDate } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import "leaflet/dist/leaflet.css";
 
 interface Segnalazione {
@@ -18,18 +30,12 @@ interface Segnalazione {
   user: { id: string; name: string | null; email: string };
 }
 
-const STATI = ["TUTTI", "APERTA", "IN_LAVORAZIONE", "CHIUSA"];
+const STATI = ["TUTTI", "APERTA", "IN_LAVORAZIONE", "CHIUSA"] as const;
 
-const STATO_BADGE: Record<string, string> = {
-  APERTA: "bg-yellow-100 text-yellow-700",
-  IN_LAVORAZIONE: "bg-blue-100 text-blue-700",
-  CHIUSA: "bg-green-100 text-green-700",
-};
-
-const STATO_LABEL: Record<string, string> = {
-  APERTA: "Aperta",
-  IN_LAVORAZIONE: "In corso",
-  CHIUSA: "Risolto",
+const STATO_CONFIG: Record<string, { label: string; variant: "warning" | "default" | "success"; icon: typeof Clock }> = {
+  APERTA: { label: "Aperta", variant: "warning", icon: AlertTriangle },
+  IN_LAVORAZIONE: { label: "In corso", variant: "default", icon: Clock },
+  CHIUSA: { label: "Risolto", variant: "success", icon: CheckCircle2 },
 };
 
 const PROSSIMO_STATO: Record<string, string> = {
@@ -42,12 +48,6 @@ const PROSSIMO_LABEL: Record<string, string> = {
   APERTA: "Prendi in carico",
   IN_LAVORAZIONE: "Chiudi",
   CHIUSA: "Riapri",
-};
-
-const PROSSIMO_COLORE: Record<string, string> = {
-  APERTA: "bg-blue-50 text-blue-700 hover:bg-blue-100",
-  IN_LAVORAZIONE: "bg-green-50 text-green-700 hover:bg-green-100",
-  CHIUSA: "bg-yellow-50 text-yellow-700 hover:bg-yellow-100",
 };
 
 const TIPI_SEGNALAZIONE = [
@@ -66,24 +66,34 @@ export default function AdminSegnalazioniPage() {
   const [segnalazioni, setSegnalazioni] = useState<Segnalazione[]>([]);
   const [loading, setLoading] = useState(true);
   const [filtroStato, setFiltroStato] = useState("TUTTI");
-  const [showFiltro, setShowFiltro] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const statoSel = params.get("stato");
+    if (statoSel && STATI.includes(statoSel as typeof STATI[number])) {
+      setFiltroStato(statoSel);
+    }
+  }, []);
   const [showForm, setShowForm] = useState(false);
   const [tipo, setTipo] = useState("");
-  const [showTipoDropdown, setShowTipoDropdown] = useState(false);
   const [descrizione, setDescrizione] = useState("");
   const [inviando, setInviando] = useState(false);
+  const [aggiornando, setAggiornando] = useState<string | null>(null);
+  const { data: session } = useSession();
 
   const caricaSegnalazioni = useCallback(() => {
     setLoading(true);
     const params = filtroStato !== "TUTTI" ? `?stato=${filtroStato}` : "";
     fetch(`/api/segnalazioni${params}`)
       .then((r) => r.json())
-      .then((data) => setSegnalazioni(data))
+      .then((data) => setSegnalazioni(Array.isArray(data) ? data : []))
       .catch(() => setSegnalazioni([]))
       .finally(() => setLoading(false));
   }, [filtroStato]);
 
-  useEffect(() => { caricaSegnalazioni(); }, [caricaSegnalazioni]);
+  useEffect(() => {
+    caricaSegnalazioni();
+  }, [caricaSegnalazioni]);
 
   const inviaSegnalazione = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,132 +114,270 @@ export default function AdminSegnalazioniPage() {
   };
 
   const cambiaStato = async (id: string, statoCorrente: string) => {
+    setAggiornando(id);
     const nuovoStato = PROSSIMO_STATO[statoCorrente];
-    const res = await fetch(`/api/segnalazioni/${id}`, {
+    await fetch(`/api/segnalazioni/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ stato: nuovoStato }),
     });
-    if (res.ok) caricaSegnalazioni();
+    caricaSegnalazioni();
   };
 
+  const lista = Array.isArray(segnalazioni) ? segnalazioni : [];
+  const countByStatus = (stato: string) =>
+    lista.filter((s) => s.stato === stato).length;
+
   return (
-    <div className="space-y-6">
-      <div className="overflow-hidden rounded-2xl border border-gray-200 shadow-sm">
-        <MapView segnalazioni={segnalazioni} />
-      </div>
+    <div className="space-y-4">
+      {/* Map */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="overflow-hidden rounded-2xl border-2 border-[#151816] shadow-[4px_4px_0_rgba(16,185,129,.9)]"
+      >
+        <MapView segnalazioni={segnalazioni} userId={session?.user?.id} userRuolo={session?.user?.ruolo} onSegnalazioneCreata={caricaSegnalazioni} />
+      </motion.div>
 
-      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-          <h3 className="flex items-center gap-2 text-base font-semibold text-gray-900">
-            <AlertTriangle className="h-5 w-5 text-emerald-600" />
-            Segnalazioni
-          </h3>
-          <div className="flex items-center gap-3">
-            <button onClick={() => setShowForm(!showForm)}
-              className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-emerald-700">
-              <Plus className="h-4 w-4" /> Nuova Segnalazione
-            </button>
-            <div className="relative">
-              <button onClick={() => setShowFiltro(!showFiltro)}
-                className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-all hover:border-gray-300">
-                {filtroStato === "TUTTI" ? "Tutti gli stati" : STATO_LABEL[filtroStato]}
-                <ChevronDown className={cn("h-4 w-4 transition-transform", showFiltro && "rotate-180")} />
-              </button>
-              {showFiltro && (
-                <>
-                  <div className="fixed inset-0 z-10" onClick={() => setShowFiltro(false)} />
-                  <div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
-                    {STATI.map((s) => (
-                      <button key={s} onClick={() => { setFiltroStato(s); setShowFiltro(false); }}
-                        className={cn("flex w-full items-center px-4 py-2 text-sm transition-colors", s === filtroStato ? "bg-emerald-50 font-medium text-emerald-700" : "text-gray-600 hover:bg-gray-50")}>
-                        {s === "TUTTI" ? "Tutti gli stati" : STATO_LABEL[s]}
-                      </button>
-                    ))}
-                  </div>
-                </>
+      {/* Status pills */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.05 }}
+        className="flex flex-wrap items-center gap-2"
+      >
+        {STATI.map((s) => {
+          const count = s === "TUTTI" ? lista.length : countByStatus(s);
+          const isActive = filtroStato === s;
+          const cfg = s !== "TUTTI" ? STATO_CONFIG[s] : null;
+          return (
+            <button
+              key={s}
+              onClick={() => setFiltroStato(s)}
+              className={cn(
+                "inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 px-3.5 py-1.5 text-sm font-bold transition-all active:scale-95",
+                isActive
+                  ? "border-[#151816] bg-[#151816] text-white shadow-[2px_2px_0_rgba(16,185,129,1)]"
+                  : "border-[#151816]/15 bg-white text-[#555] hover:border-[#151816]/40",
               )}
-            </div>
-          </div>
-        </div>
+            >
+              {cfg && <cfg.icon className="h-3.5 w-3.5" />}
+              {s === "TUTTI" ? "Tutti" : cfg?.label}
+              <span className={cn(
+                "ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-black",
+                isActive ? "bg-emerald-500 text-white" : "bg-[#151816]/10 text-[#151816]",
+              )}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </motion.div>
 
-        {showForm && (
-          <form onSubmit={inviaSegnalazione} className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-            <div className="mb-4 flex items-center justify-between">
-              <h4 className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
-                <Camera className="h-4 w-4" /> Nuova segnalazione (come amministratore)
-              </h4>
-              <button type="button" onClick={() => setShowForm(false)} className="text-emerald-600 hover:text-emerald-800">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mb-3">
-              <label className="mb-1 block text-xs font-medium text-emerald-800">Tipo</label>
-              <div className="relative">
-                <button type="button" onClick={() => setShowTipoDropdown(!showTipoDropdown)}
-                  className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm text-gray-700">
-                  {tipo ? TIPI_SEGNALAZIONE.find((t) => t.value === tipo)?.label : "Seleziona tipo"}
-                  <ChevronDown className={cn("h-4 w-4", showTipoDropdown && "rotate-180")} />
-                </button>
-                {showTipoDropdown && (
-                  <>
-                    <div className="fixed inset-0 z-10" onClick={() => setShowTipoDropdown(false)} />
-                    <div className="absolute left-0 z-20 mt-1 w-full rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
-                      {TIPI_SEGNALAZIONE.map((t) => (
-                        <button key={t.value} type="button" onClick={() => { setTipo(t.value); setShowTipoDropdown(false); }}
-                          className={cn("flex w-full items-center px-3 py-2 text-sm", t.value === tipo ? "bg-emerald-50 font-medium text-emerald-700" : "text-gray-600 hover:bg-gray-50")}>
-                          {t.label}
-                        </button>
-                      ))}
-                    </div>
-                  </>
+      {/* Table card */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1 }}
+      >
+        <div className="r-dash-card">
+            {/* Header */}
+            <div className="r-dash-sec">
+              <div className="r-dash-sec__left">
+                <div className="r-dash-sec__mark">
+                  <AlertTriangle className="h-4 w-4" />
+                </div>
+                <h2>Segnalazioni</h2>
+                {lista.length > 0 && (
+                  <span className="rounded-full border-2 border-[#151816] bg-emerald-200 px-2 py-0.5 text-[11px] font-black text-emerald-900">
+                    {lista.length}
+                  </span>
                 )}
               </div>
+              <div className="flex items-center gap-2">
+                <button className="r-btn r-btn--sm r-btn--outline" onClick={caricaSegnalazioni}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Aggiorna
+                </button>
+                <button className="r-btn r-btn--sm" onClick={() => setShowForm(true)}>
+                  <Plus className="h-4 w-4" />
+                  Nuova
+                </button>
+              </div>
             </div>
-            <div className="mb-3">
-              <label className="mb-1 block text-xs font-medium text-emerald-800">Descrizione</label>
-              <textarea value={descrizione} onChange={(e) => setDescrizione(e.target.value)}
-                rows={3} placeholder="Descrivi la segnalazione..."
-                className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100" />
-            </div>
-            <button type="submit" disabled={!tipo || inviando}
-              className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-all hover:bg-emerald-700 disabled:opacity-50">
-              {inviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              Invia segnalazione
-            </button>
-          </form>
-        )}
 
-        {loading ? (
-          <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-emerald-500" /></div>
-        ) : segnalazioni.length === 0 ? (
-          <div className="py-12 text-center"><AlertTriangle className="mx-auto h-10 w-10 text-gray-300" /><p className="mt-3 text-sm text-gray-500">Nessuna segnalazione trovata</p></div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-gray-100 text-left text-xs font-medium uppercase text-gray-400">
-                  <th className="pb-3 pr-4">Tipo</th><th className="pb-3 pr-4">Utente</th><th className="pb-3 pr-4">Descrizione</th><th className="pb-3 pr-4">Stato</th><th className="pb-3 pr-4">Data</th><th className="pb-3 text-right">Azioni</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {segnalazioni.map((s) => (
-                  <tr key={s.id} className="transition-colors hover:bg-gray-50">
-                    <td className="py-3 pr-4"><span className="text-sm font-medium capitalize text-gray-900">{s.tipo.replace(/_/g, " ").toLowerCase()}</span></td>
-                    <td className="py-3 pr-4 text-sm text-gray-500">{s.user?.name || s.user?.email || "-"}</td>
-                    <td className="max-w-[200px] truncate py-3 pr-4 text-sm text-gray-500">{s.descrizione || "-"}</td>
-                    <td className="py-3 pr-4"><span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium", STATO_BADGE[s.stato])}>
-                      {s.stato === "APERTA" ? <AlertTriangle className="h-3 w-3" /> : s.stato === "IN_LAVORAZIONE" ? <Clock className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
-                      {STATO_LABEL[s.stato]}</span></td>
-                    <td className="py-3 pr-4 text-sm text-gray-500">{formatDate(s.createdAt)}</td>
-                    <td className="py-3 text-right"><button onClick={() => cambiaStato(s.id, s.stato)} className={cn("rounded-xl px-3 py-1.5 text-xs font-medium transition-all", PROSSIMO_COLORE[s.stato])}>{PROSSIMO_LABEL[s.stato]}</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+            {/* Nuova segnalazione form dialog */}
+            <Dialog open={showForm} onOpenChange={setShowForm}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Nuova Segnalazione</DialogTitle>
+                  <DialogDescription>
+                    Crea una segnalazione come amministratore
+                  </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={inviaSegnalazione} className="space-y-4">
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Tipo</label>
+                    <Select value={tipo} onValueChange={setTipo}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Seleziona tipo" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {TIPI_SEGNALAZIONE.map((t) => (
+                          <SelectItem key={t.value} value={t.value}>
+                            {t.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium text-foreground">Descrizione</label>
+                    <textarea
+                      value={descrizione}
+                      onChange={(e) => setDescrizione(e.target.value)}
+                      rows={3}
+                      placeholder="Descrivi la segnalazione..."
+                      className="w-full rounded-xl border border-input bg-card px-4 py-2.5 text-sm shadow-sm transition-all duration-200 placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+                    />
+                  </div>
+                  <DialogFooter className="gap-2">
+                    <button type="button" className="r-btn r-btn--sm r-btn--outline flex-1" onClick={() => setShowForm(false)}>
+                      Annulla
+                    </button>
+                    <button type="submit" className="r-btn r-btn--sm flex-1" disabled={!tipo || inviando}>
+                      {inviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                      Invia segnalazione
+                    </button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+
+            {/* Table */}
+            {loading ? (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : lista.length === 0 ? (
+              <p className="r-dash-empty">
+                Nessuna segnalazione
+                {filtroStato !== "TUTTI"
+                  ? ` con stato "${STATO_CONFIG[filtroStato]?.label?.toLowerCase() || filtroStato}"`
+                  : " — non ci sono ancora segnalazioni"}
+              </p>
+            ) : (
+              <>
+                {/* Card — telefono */}
+                <div className="space-y-2 sm:hidden">
+                  {lista.map((s) => {
+                    const cfg = STATO_CONFIG[s.stato];
+                    return (
+                      <div key={s.id} className="r-dash-item flex-col !items-stretch gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate text-sm font-extrabold capitalize text-[#151816]">
+                            {s.tipo.replace(/_/g, " ").toLowerCase()}
+                          </p>
+                          <Badge variant={cfg.variant} className="shrink-0 whitespace-nowrap">
+                            <cfg.icon className="mr-1 h-3 w-3" />
+                            {cfg.label}
+                          </Badge>
+                        </div>
+                        {s.descrizione && (
+                          <p className="text-xs font-medium text-[#666] line-clamp-2">{s.descrizione}</p>
+                        )}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-medium text-[#999]">
+                            {s.user?.name || s.user?.email || "-"} · {formatDate(s.createdAt)}
+                          </span>
+                          <button
+                            className="r-btn r-btn--sm shrink-0"
+                            onClick={() => cambiaStato(s.id, s.stato)}
+                            disabled={aggiornando === s.id}
+                          >
+                            {aggiornando === s.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              PROSSIMO_LABEL[s.stato]
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {/* Tabella — desktop */}
+                <div className="hidden overflow-x-auto sm:block">
+                  <table className="w-full min-w-[480px]">
+                      <thead>
+                        <tr className="border-b border-border text-left text-xs font-medium uppercase text-muted-foreground">
+                          <th className="pb-3 pr-3">Tipo</th>
+                          <th className="hidden pb-3 pr-3 sm:table-cell">Utente</th>
+                          <th className="hidden pb-3 pr-3 md:table-cell">Descrizione</th>
+                          <th className="pb-3 pr-3">Stato</th>
+                          <th className="hidden pb-3 pr-3 lg:table-cell">Data</th>
+                          <th className="pb-3 text-right">Azioni</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/50">
+                        {lista.map((s) => {
+                          const cfg = STATO_CONFIG[s.stato];
+                          return (
+                            <tr key={s.id} className="transition-colors hover:bg-muted/50">
+                              <td className="py-3 pr-3">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm font-medium capitalize text-foreground leading-snug">
+                                    {s.tipo.replace(/_/g, " ").toLowerCase()}
+                                  </span>
+                                </div>
+                                <span className="mt-0.5 block text-xs text-muted-foreground sm:hidden">
+                                  {s.user?.name || s.user?.email || "-"}
+                                </span>
+                              </td>
+                              <td className="hidden py-3 pr-3 sm:table-cell">
+                                <span className="text-sm text-muted-foreground">
+                                  {s.user?.name || s.user?.email || "-"}
+                                </span>
+                              </td>
+                              <td className="hidden max-w-[160px] truncate py-3 pr-3 md:table-cell">
+                                <span className="text-sm text-muted-foreground">
+                                  {s.descrizione || "-"}
+                                </span>
+                              </td>
+                              <td className="py-3 pr-3">
+                                <Badge variant={cfg.variant} className="whitespace-nowrap">
+                                  <cfg.icon className="mr-1 h-3 w-3" />
+                                  {cfg.label}
+                                </Badge>
+                              </td>
+                              <td className="hidden py-3 pr-3 lg:table-cell">
+                                <span className="text-sm text-muted-foreground whitespace-nowrap">
+                                  {formatDate(s.createdAt)}
+                                </span>
+                              </td>
+                              <td className="py-3 text-right">
+                                <button
+                                  onClick={() => cambiaStato(s.id, s.stato)}
+                                  disabled={aggiornando === s.id}
+                                  className="r-btn r-btn--sm whitespace-nowrap"
+                                >
+                                  {aggiornando === s.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    PROSSIMO_LABEL[s.stato]
+                                  )}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+              </>
+            )}
+        </div>
+      </motion.div>
     </div>
   );
 }

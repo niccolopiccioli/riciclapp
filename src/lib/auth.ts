@@ -11,6 +11,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     Google({
       clientId: process.env.AUTH_GOOGLE_ID,
       clientSecret: process.env.AUTH_GOOGLE_SECRET,
+      authorization: { params: { prompt: "select_account" } },
     }),
     Credentials({
       name: "credentials",
@@ -45,10 +46,48 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
-        token.id = user.id;
-        token.ruolo = (user as { ruolo: Ruolo }).ruolo;
+    async signIn({ account, profile, user }) {
+      if (account?.provider === "google") {
+        const email = profile?.email;
+        if (!email) return false;
+
+        const existing = await prisma.user.findUnique({ where: { email } });
+
+        if (existing) {
+          if (!existing.googleId) {
+            await prisma.user.update({
+              where: { id: existing.id },
+              data: {
+                googleId: account.providerAccountId,
+                image: existing.image || (profile as { picture?: string })?.picture,
+              },
+            });
+          }
+        } else {
+          await prisma.user.create({
+            data: {
+              email,
+              name: profile?.name || email.split("@")[0],
+              image: (profile as { picture?: string })?.picture,
+              googleId: account.providerAccountId,
+              emailVerified: true,
+            },
+          });
+        }
+      }
+      return true;
+    },
+    async jwt({ token }) {
+      if (token.email) {
+        const dbUser = await prisma.user.findUnique({
+          where: { email: token.email },
+          select: { id: true, ruolo: true, image: true },
+        });
+        if (dbUser) {
+          token.id = dbUser.id;
+          token.ruolo = dbUser.ruolo;
+          token.picture = dbUser.image ?? null;
+        }
       }
       return token;
     },
@@ -56,6 +95,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (session.user) {
         session.user.id = token.id as string;
         session.user.ruolo = token.ruolo as Ruolo;
+        session.user.image = (token.picture as string) || session.user.image;
       }
       return session;
     },

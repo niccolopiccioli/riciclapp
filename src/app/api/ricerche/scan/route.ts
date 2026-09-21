@@ -1,68 +1,44 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { controllaBadge } from "@/lib/notifiche";
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import type { CategoriaRifiuto } from "@prisma/client";
+import { groqVisionJson, estraiJson } from "@/lib/groq";
+import { normalizzaImmagine } from "@/lib/image";
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
-const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-lite" });
-
-const PROMPT = `Sei un assistente per il riciclo dei rifiuti. Analizza l'immagine e identifica l'oggetto presente.
-Rispondi SOLO con un JSON valido in questo formato:
+const PROMPT = `Sei un esperto di riciclo. Guarda ATTENTAMENTE l'immagine e identifica l'oggetto. 
+Pensa passo passo: cosa vedi? Che materiale è? Dove si butta?
+Rispondi SOLO con un JSON valido:
 {
   "nome": "nome oggetto in italiano (minuscolo, max 50 caratteri)",
   "categoria": "categoria rifiuto tra: PLASTICA, VETRO, CARTA, ORGANICO, INDIFERENZIATO, ALLUMINIO, OLIO, RAEE, INGOMBRANTI, TESSILE",
-  "descrizione": "breve descrizione dell'oggetto (max 100 caratteri)"
+  "descrizione": "breve descrizione (max 100 caratteri)"
 }
-Non aggiungere testo prima o dopo il JSON.`;
+Niente altro, solo JSON.`;
 
-const MOCK_OGGETTI = [
-  { nome: "bottiglia plastica", categoria: "PLASTICA", descrizione: "Bottiglia per bevande in plastica PET" },
-  { nome: "lattina alluminio", categoria: "ALLUMINIO", descrizione: "Lattina per bevande in alluminio" },
-  { nome: "giornale", categoria: "CARTA", descrizione: "Giornale o rivista di carta" },
-  { nome: "barattolo vetro", categoria: "VETRO", descrizione: "Barattolo in vetro per alimenti" },
-  { nome: "scatola cartone", categoria: "CARTA", descrizione: "Scatola di cartone per imballaggio" },
-  { nome: "bustina plastica", categoria: "PLASTICA", descrizione: "Bustina o sacchetto di plastica" },
-  { nome: "fondi caffè", categoria: "ORGANICO", descrizione: "Fondi di caffè esausti" },
-  { nome: "batterie", categoria: "RAEE", descrizione: "Batterie o pile esauste" },
-  { nome: "olio cottura", categoria: "OLIO", descrizione: "Olio da cucina esausto" },
-  { nome: "vestiti usati", categoria: "TESSILE", descrizione: "Abbigliamento e tessuti usati" },
-  { nome: "mozziconi", categoria: "INDIFERENZIATO", descrizione: "Mozziconi di sigaretta" },
-  { nome: "mobili rotti", categoria: "INGOMBRANTI", descrizione: "Mobili e ingombranti vari" },
-];
-
-function scegliMock() {
-  return MOCK_OGGETTI[Math.floor(Math.random() * MOCK_OGGETTI.length)];
-}
-
-async function analizzaConAi(base64Data: string, mimeType: string) {
-  const result = await model.generateContent([
-    { text: PROMPT },
-    { inlineData: { mimeType, data: base64Data } },
-  ]);
-  const text = result.response.text().trim();
-  let parsed: { nome: string; categoria: string; descrizione: string };
+async function chiamaApi(base64Data: string, mimeType: string, tentativo: number, userKey?: string) {
+  const temperature = tentativo === 1 ? 0.1 : 0.3;
   try {
-    parsed = JSON.parse(text);
-  } catch {
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return null;
-    parsed = JSON.parse(jsonMatch[0]);
+    const text = await groqVisionJson({
+      mime: mimeType,
+      base64: base64Data,
+      prompt: PROMPT,
+      userKey,
+      maxTokens: 500,
+      temperature,
+    });
+    return estraiJson<{ nome: string; categoria: string; descrizione: string }>(text);
+  } catch (err) {
+    console.error("Groq error (tentativo", tentativo + "):", err);
+    return null;
   }
-  return parsed;
 }
 
-async function matchOggetto(nome: string, categoria: string) {
-  return prisma.oggettoRiciclo.findFirst({
-    where: {
-      OR: [
-        { nome: { contains: nome.substring(0, 30) } },
-        { searchKeywords: { contains: nome.substring(0, 20) } },
-        { categoria: categoria as CategoriaRifiuto },
-      ],
-    },
-    orderBy: { nome: "asc" },
-  });
+async function analizzaConAi(base64Data: string, mimeType: string, userKey?: string) {
+  for (let i = 1; i <= 3; i++) {
+    const result = await chiamaApi(base64Data, mimeType, i, userKey);
+    if (result?.nome) return result;
+    console.log("Tentativo", i, "fallito, riprovo...");
+  }
+  return null;
 }
 
 export async function POST(request: Request) {
@@ -77,23 +53,42 @@ export async function POST(request: Request) {
       return Response.json({ error: "Immagine richiesta" }, { status: 400 });
     }
 
-    const mimeMatch = image.match(/^data:(image\/\w+);base64,/);
+    const mimeMatch = image.match(/^data:([^;,]+);base64,/);
     if (!mimeMatch) {
       return Response.json({ error: "Formato immagine non valido" }, { status: 400 });
     }
 
-    const mimeType = mimeMatch[1];
-    const base64Data = image.replace(/^data:image\/\w+;base64,/, "");
+    let mimeType: string;
+    let base64Data: string;
+    try {
+      const norm = await normalizzaImmagine(
+        Buffer.from(image.replace(/^data:[^;,]+;base64,/, ""), "base64"),
+        mimeMatch[1],
+      );
+      mimeType = norm.mime;
+      base64Data = norm.base64;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Formato immagine non supportato";
+      return Response.json({ error: msg }, { status: 400 });
+    }
+
+    const me = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { apiKey: true },
+    });
 
     let parsed: { nome: string; categoria: string; descrizione: string } | null;
     try {
-      parsed = await analizzaConAi(base64Data, mimeType);
+      parsed = await analizzaConAi(base64Data, mimeType, me?.apiKey || undefined);
     } catch {
       parsed = null;
     }
 
     if (!parsed) {
-      parsed = scegliMock();
+      if (!process.env.GROQ_API_KEY && !me?.apiKey) {
+        return Response.json({ error: "Chiave Groq mancante: imposta GROQ_API_KEY" }, { status: 503 });
+      }
+      return Response.json({ error: "Impossibile riconoscere l'oggetto" }, { status: 503 });
     }
 
     const categoriaValida = [
@@ -104,8 +99,6 @@ export async function POST(request: Request) {
       parsed.categoria = "INDIFERENZIATO";
     }
 
-    const match = await matchOggetto(parsed.nome, parsed.categoria);
-
     await prisma.user.update({
       where: { id: session.user.id },
       data: { ricerche: { increment: 1 }, punti: { increment: 5 } },
@@ -115,7 +108,7 @@ export async function POST(request: Request) {
       data: {
         userId: session.user.id,
         query: parsed.nome,
-        oggettoId: match?.id || null,
+        oggettoId: null,
         categoria: parsed.categoria,
         tipo: "SCAN",
         punti: 5,
@@ -128,7 +121,6 @@ export async function POST(request: Request) {
       riconosciuto: parsed.nome,
       categoria: parsed.categoria,
       descrizione: parsed.descrizione,
-      oggetto: match || null,
       punti: 5,
     });
   } catch (error) {
